@@ -4,7 +4,7 @@
 
 Un mapa de todos tus agentes: una tarjeta por sesión, con sus subagentes colgando como un organigrama y separados por servidor.
 
-- **Abrir:** fila **Agentes** de la barra lateral, debajo de Bots, o `Ctrl+Alt+M`. Ocupa el área del chat y la barra sigue a mano; elegir un chat, `Escape` o la cruz vuelven al chat.
+- **Abrir:** fila **Agentes** de la barra lateral, debajo de Bots, o `Ctrl+Alt+M`. La fila muestra cuántos están en curso. Ocupa el área del chat y la barra sigue a mano; elegir un chat, `Escape` o la cruz vuelven al chat.
 - **Cada tarjeta:** nombre de la sesión, modelo, estado, servidor y carpeta. Un clic abre esa sesión.
 - **Estados:** en progreso, te espera, completado, falló, detenido y sin actividad.
 - **Filtros:** En curso y Hoy, que junta todo lo que trabajó desde las 00:00, aunque el chat se haya creado antes. Vale también para cada subagente.

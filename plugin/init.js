@@ -89,18 +89,31 @@ module.exports = plugin.defineWindow((ctx) => {
             }, [map.render(view, w, h)]);
         },
     });
+    // Cuántos trabajan o te esperan, a la vista también con el mapa cerrado. Es lo que la app ya sabe: no consulta nada.
+    const working = () => (Sessions.List({ server: "*" }) || []).filter((s) => s.busy || /^waiting/.test(s.status || "")).length;
+    let live = working();
+    function recount() {
+        const next = working();
+        if (next === live) return;
+        live = next;
+        changed();
+    }
+    Sessions.Changed.Connect(recount);
+    ctx.GetService("Servers").Changed.Connect(recount);
     ctx.AddSlot({
         id: "agentes", at: "sidebar.section", order: 11,
         render: (view) => {
             signal.Version();
             const color = shown ? "text-chrome" : "text-faint";
-            return view.Memo("fila", shown, () => ui.box({ w: "full", h: 28 }, [
+            return view.Memo("fila", shown + "|" + live, () => ui.box({ w: "full", h: 28 }, [
                 ui.row({ key: "agentes-fila", w: "full", h: 28, px: 8, gap: 8, align: "center", radius: 6, fill: shown ? "surface-press" : undefined }, [
                     ui.icon("rune-agentes", { size: 16, color }),
-                    ui.text("Agentes", { size: 13, lineHeight: 16, color, noWrap: true }),
-                ]),
+                    ui.text("Agentes", { size: 13, lineHeight: 16, color, noWrap: true, grow: 1 }),
+                    live ? ui.icon("agente-en-curso", { size: 14, color: "status-warning" }) : null,
+                    live ? ui.text(String(live), { size: 12, lineHeight: 16, color: "text-weak", noWrap: true, tabular: true }) : null,
+                ].filter(Boolean)),
                 ui.surface({
-                    key: "agentes-abrir", pin: { left: 0, top: 0 }, w: "full", h: 28, radius: 6, placeholder: ui.hex("#00000000"), cursor: "default", label: "Agentes",
+                    key: "agentes-abrir", pin: { left: 0, top: 0 }, w: "full", h: 28, radius: 6, placeholder: ui.hex("#00000000"), cursor: "default", label: live ? `Agentes, ${live} en curso` : "Agentes",
                     onPointerMove: measure,
                     onPointerDown: (e) => { measure(e); if (e.button === "left") toggle(); },
                 }),
