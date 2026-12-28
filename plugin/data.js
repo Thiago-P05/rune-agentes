@@ -4,7 +4,7 @@
 const DAY = 86400e3;
 const COLS = 4, CARD = { w: 328, h: 86 }, SUB = { w: 154, h: 48 }, SPINE = CARD.w - 2 * SUB.w;
 const GAP = 8, HANG = 14, COL = 24, ROW = 32, PAD = 20, HEAD = 48, BLOCK = 28;
-const RANK = { waiting: 0, running: 1, failed: 2, stopped: 3, done: 3, idle: 3 };
+const RANK = { waiting: 0, running: 1, unread: 2, failed: 2, stopped: 3, done: 3, idle: 3 };
 const live = (s) => s === "running" || s === "waiting";
 
 function stateOf(info, active, host) {
@@ -16,17 +16,22 @@ function stateOf(info, active, host) {
     return host === "error" ? "failed" : "idle";
 }
 
+// Terminó después de la última vez que lo abriste: la cuenta de la app para su "Sin leer". Solo los
+// chats principales; a los subagentes nadie los marca como leídos.
+const unseen = (info) => { const t = info.time || {}; return !info.parentID && Boolean(t.idle) && t.idle > (t.viewed || 0); };
+
 // Un árbol por sesión principal. Una sesión con el padre ausente queda como principal.
 function trees(sessions, active, hostOf) {
     const nodes = new Map();
     for (const info of sessions.values()) {
         const time = info.time || {}, model = info.model || {}, on = active.has(info.id);
-        const state = stateOf(info, on, hostOf(info.id));
+        const result = stateOf(info, on, hostOf(info.id)), unread = !live(result) && unseen(info);
+        const state = unread && (result === "done" || result === "idle") ? "unread" : result;
         nodes.set(info.id, {
             id: info.id, parent: info.parentID, title: info.title || "Sin título", agent: info.agent || "",
             provider: model.providerID || "", model: model.id || "", variant: model.variant || "",
             folder: String((info.location && info.location.directory) || "").split(/[\\/]/).filter(Boolean).pop() || "",
-            state, created: time.created || 0,
+            state, unread, created: time.created || 0,
             at: live(state) ? time.busy || time.updated || 0 : time.idle || time.updated || time.created || 0,
             updated: Math.max(time.idle || 0, time.busy || 0) || time.updated || time.created || 0, kids: [], // `updated` cambia sin que trabaje
         });
@@ -55,7 +60,7 @@ function trees(sessions, active, hostOf) {
         })(root, 1);
         const working = rows.filter((r) => live(r.node.state)).length;
         return { root, rows, working, busy: live(root.state) || working > 0 };
-    }).sort((a, b) => (b.busy - a.busy) || b.root.created - a.root.created);
+    }).sort((a, b) => (b.busy - a.busy) || (b.root.unread - a.root.unread) || b.root.created - a.root.created);
 }
 
 // Medianoche local. `offset(ms)` da los segundos de diferencia con la hora universal en ese momento;
@@ -65,21 +70,22 @@ function dayStart(now, offset) {
     return day - offset(day - offset(now) * 1000) * 1000;
 }
 
-// Lo que sigue en curso entra siempre; "hoy" suma lo que trabajó desde `since`, sin importar cuándo se creó.
+// Lo que sigue en curso entra siempre; "hoy" suma lo que trabajó desde `since`, sin importar cuándo se creó,
+// y lo que quedó sin leer, sea de cuando sea.
 function pick(tree, filter, since) {
-    const fits = (n) => live(n.state) || (filter === "today" && n.updated >= since);
+    const fits = (n) => live(n.state) || (filter === "today" && (n.unread || n.updated >= since));
     const rows = tree.rows.filter((r) => fits(r.node));
     return rows.length || fits(tree.root) ? { ...tree, rows } : null;
 }
 
 // Cada servidor es un bloque; adentro, hasta cuatro agentes por fila y el resto debajo.
 // De cada agente baja una línea por el medio y los subagentes salen de a dos, uno por lado.
-function layout(servers) {
+function layout(servers, cols = COLS) {
     const blocks = [], boxes = [];
-    const w = 2 * PAD + COLS * CARD.w + (COLS - 1) * COL;
+    const w = 2 * PAD + cols * CARD.w + (cols - 1) * COL;
     let y = 0;
     for (const server of servers) {
-        const heights = new Array(COLS).fill(0);
+        const heights = new Array(cols).fill(0);
         for (const tree of server.trees) {
             const col = heights.indexOf(Math.min(...heights));
             const x = PAD + col * (CARD.w + COL), top = y + HEAD + heights[col];
@@ -99,6 +105,9 @@ function layout(servers) {
     return { blocks, boxes, w, h: Math.max(0, y - BLOCK) };
 }
 
+// Columnas que entran en un panel de ese ancho sin achicar las tarjetas a menos de tres cuartos.
+const fitting = (w) => Math.max(1, Math.min(COLS, Math.floor(w / ((CARD.w + COL) * 0.75))));
+
 function hit(plan, x, y) {
     for (const box of plan.boxes) {
         if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
@@ -117,4 +126,4 @@ function ago(at, now) {
     return Math.floor(minutes / 1440) + " d";
 }
 
-module.exports = { stateOf, trees, dayStart, pick, layout, hit, ago, live };
+module.exports = { stateOf, trees, dayStart, pick, layout, fitting, hit, ago, live };

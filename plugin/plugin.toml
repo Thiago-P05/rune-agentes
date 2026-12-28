@@ -1,6 +1,6 @@
 id = "rune-agentes"
 name = "Agentes"
-version = "1.1.2"
+version = "1.2.0"
 contract = "1.22"
 entry = "init.js"
 description = "Mapa de todos tus agentes y sus subagentes, separados por servidor."

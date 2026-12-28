@@ -31,7 +31,7 @@ test("hoy: cuenta la actividad desde la medianoche local, no cuándo se creó", 
     const since = data.dayStart(now, offset);
     assert.equal(since, at("2026-12-28T00:00:00"));
     assert.equal(data.dayStart(at("2026-12-27T23:55:00"), offset), at("2026-12-27T00:00:00"));
-    const worked = (text, updated = text) => ({ time: { created: at("2026-12-27T10:00:00"), updated: at(updated), busy: at(text), idle: at(text) } });
+    const worked = (text, updated = text) => ({ time: { created: at("2026-12-27T10:00:00"), updated: at(updated), busy: at(text), idle: at(text), viewed: at(text) } });
     const list = data.trees(map(
         S("retomado", undefined, worked("2026-12-28T02:05:00")), S("ayer", undefined, worked("2026-12-27T23:55:00")),
         S("tocado", undefined, worked("2026-12-27T23:55:00", "2026-12-28T01:00:00")), S("sigue", undefined, worked("2026-12-27T23:00:00")),
@@ -39,6 +39,19 @@ test("hoy: cuenta la actividad desde la medianoche local, no cuándo se creó", 
     ), new Set(["sigue"]), none);
     const ids = (f) => list.map((t) => data.pick(t, f, since)).filter(Boolean).map((t) => [t.root.id, ...t.rows.map((r) => r.node.id)].join(">")).sort();
     assert.deepEqual([ids("live"), ids("today")], [["sigue"], ["retomado>nuevo", "sigue"]]);
+});
+
+test("sin leer: terminó después de la última vez que se abrió; se ve en Hoy aunque sea viejo", () => {
+    const old = NOW - 90 * H, seen = (idle, viewed) => ({ outcome: "succeeded", time: { created: old, updated: idle, idle, viewed } });
+    const list = data.trees(map(
+        S("carlos", undefined, seen(old + H, old)), S("nunca", undefined, seen(old + H)), S("leido", undefined, seen(old + H, old + H)),
+        S("fallo", undefined, { ...seen(old + H, old), outcome: "failed" }), S("sigue", undefined, seen(old + H, old)), S("sub", "leido", seen(old + H)),
+    ), new Set(["sigue"]), none);
+    assert.deepEqual(Object.fromEntries(list.map((t) => [t.root.id, [t.root.state, t.root.unread]])), { carlos: ["unread", true], nunca: ["unread", true], leido: ["done", false], fallo: ["failed", true], sigue: ["running", false] });
+    assert.equal(list.find((t) => t.root.id === "leido").rows[0].node.state, "done");
+    const ids = (f) => list.map((t) => data.pick(t, f, NOW)).filter(Boolean).map((t) => t.root.id).sort();
+    assert.deepEqual([ids("live"), ids("today")], [["sigue"], ["carlos", "fallo", "nunca", "sigue"]]);
+    assert.equal(list[0].root.id, "sigue");
 });
 
 test("mapa: hasta cuatro agentes por fila, subagentes de a dos, nada se pisa y el clic encuentra la tarjeta", () => {
@@ -52,6 +65,10 @@ test("mapa: hasta cuatro agentes por fila, subagentes de a dos, nada se pisa y e
         assert.ok(i.x >= 0 && i.x + i.w <= plan.w && i.y + i.h <= plan.h);
     }
     assert.equal(new Set(plan.boxes.map((b) => b.x)).size, 4);
+    // En el panel lateral, las columnas que entren.
+    assert.deepEqual([320, 440, 560, 5000].map(data.fitting), [1, 1, 2, 4]);
+    const strip = data.layout([{ key: "local", trees }], 1);
+    assert.deepEqual([new Set(strip.boxes.map((b) => b.x)).size, strip.w < 380], [1, true]);
     const subs = plan.boxes.find((b) => b.tree.root.id === "r0").items.slice(1);
     assert.equal(subs.length, 57);
     assert.deepEqual([subs[0].y === subs[1].y, subs[2].y > subs[1].y, new Set(subs.map((s) => s.x)).size], [true, true, 2]);
@@ -66,7 +83,7 @@ test("clic: abre la sesión con el orden de avisos de la app, y soltar afuera co
     try { board = require("../plugin/board"); } finally { Module._load = load; }
     const opened = [], sessions = new Map([["s1", { id: "s1", title: "Uno", time: { created: 1, busy: 1 } }]]);
     const servers = [{ key: "local", name: "PC", local: true, status: "ready", trees: data.trees(sessions, new Set(["s1"]), () => null) }];
-    const map = board({ changed() {}, close() {}, today: () => 0, version: () => "1", servers: () => servers, modelName: () => "m", open: (...a) => opened.push(a) });
+    const map = board({ id: "mapa", other: () => null, changed() {}, close() {}, today: () => 0, version: () => "1", servers: () => servers, modelName: () => "m", open: (...a) => opened.push(a) });
     const draw = () => map.render({ dark: true, Memo: (_k, _d, make) => make() }, 1000, 700);
     draw();
     let spot = null;
@@ -75,7 +92,7 @@ test("clic: abre la sesión con el orden de avisos de la app, y soltar afuera co
     surface.onPointerDown({ ...spot, button: "left", buttons: 1 });
     surface.onPointerMove({ ...spot, button: "none", buttons: 0 });
     surface.onPointerUp({ ...spot, button: "left", buttons: 0 });
-    assert.deepEqual(opened, [["local", "s1"]]);
+    assert.deepEqual(opened, [["local", "s1", false]]);
     // Arrastrar no abre; soltar afuera y volver no sigue arrastrando.
     surface.onPointerDown({ ...spot, button: "left", buttons: 1 });
     surface.onPointerMove({ x: spot.x + 50, y: spot.y, buttons: 1 });

@@ -7,6 +7,7 @@ const data = require("./data");
 const STATE = {
     running: { icon: "agente-en-curso", color: "#f2c94c", light: "#c98a00", text: "En progreso" },
     waiting: { icon: "agente-espera", color: "#f2994a", light: "#d9730d", text: "Te espera" },
+    unread: { icon: "agente-sin-leer", color: "#b77bff", light: "#8b3fd9", text: "Sin leer" },
     done: { icon: "agente-listo", color: "#6e7bf2", light: "#5e6ad2", text: "Completado" },
     failed: { icon: "agente-fallo", color: "#eb5757", light: "#d93025", text: "Falló" },
     stopped: { icon: "agente-detenido", color: "#8b8f98", light: "#8b8f98", text: "Detenido" },
@@ -49,7 +50,7 @@ function treeNode(box, dark, now, deps) {
         const n = item.node, on = data.live(n.state);
         const frame = {
             key: "i:" + n.id, pin: { left: item.x - box.x, top: item.y - box.y }, w: item.w, h: item.h,
-            fill: "surface-1", border: on ? tone(n.state, dark) : "border-base", justify: "center",
+            fill: "surface-1", border: on ? tone(n.state, dark) : n.unread ? tone("unread", dark) : "border-base", justify: "center",
         };
         if (item.kind === "card") {
             const below = box.tree.working && !on;
@@ -74,8 +75,9 @@ function treeNode(box, dark, now, deps) {
 function blockNode(block, dark) {
     const s = block.server;
     const busy = s.trees.reduce((sum, t) => sum + (data.live(t.root.state) ? 1 : 0) + t.working, 0);
+    const unread = s.trees.filter((t) => t.root.unread).length;
     const note = s.status === "loading" ? "Cargando…" : s.status === "failed" ? "Sin conexión"
-        : s.trees.length ? [`${s.trees.length} ${s.trees.length === 1 ? "agente" : "agentes"}`, busy ? `${busy} en progreso` : ""].filter(Boolean).join(" · ") : "Nada en este filtro";
+        : s.trees.length ? [`${s.trees.length} ${s.trees.length === 1 ? "agente" : "agentes"}`, busy ? `${busy} en progreso` : "", unread ? `${unread} sin leer` : ""].filter(Boolean).join(" · ") : "Nada en este filtro";
     return ui.box({ key: "b:" + s.key, pin: { left: block.x, top: block.y }, w: block.w, h: block.h, radius: 14, border: "border-weak", fill: ui.hex(dark ? "#ffffff06" : "#00000005") }, [
         ui.row({ h: 48, px: 20, gap: 8, align: "center" }, [
             ui.icon(s.local ? "agente-equipo" : "agente-servidor", { size: 15, color: s.status === "failed" ? "status-danger" : "icon-base" }),
@@ -85,6 +87,7 @@ function blockNode(block, dark) {
     ]);
 }
 
+// `deps.side`: el mismo mapa dentro del panel lateral, con las columnas que entren y sin título.
 module.exports = function board(deps) {
     const cam = { x: 0, y: 0, z: 1 }, grid = { x: 0, y: 0 };
     let filter = "today", placed = false, moved = false, drag = null, over = null, plan = null, key = "", size = { w: 0, h: 0 };
@@ -132,14 +135,15 @@ module.exports = function board(deps) {
     const at = (e) => (plan ? data.hit(plan, (e.x - cam.x) / cam.z, (e.y - cam.y) / cam.z) : null);
 
     function arrange(now) {
-        const next = [deps.version(), filter, Math.floor(now / 60e3)].join("|");
+        const cols = deps.side ? data.fitting(size.w) : undefined;
+        const next = [deps.version(), filter, Math.floor(now / 60e3), cols].join("|");
         if (next !== key) {
             key = next;
             all = deps.servers();
             counts = {};
             const since = deps.today(now), pick = (s, id) => s.trees.map((t) => data.pick(t, id, since)).filter(Boolean);
             for (const [id] of FILTERS) counts[id] = all.reduce((sum, s) => sum + pick(s, id).length, 0);
-            plan = data.layout(all.map((s) => ({ ...s, trees: pick(s, filter) })));
+            plan = data.layout(all.map((s) => ({ ...s, trees: pick(s, filter) })), cols);
             over = null;
         }
         if (!placed) {
@@ -168,7 +172,7 @@ module.exports = function board(deps) {
         arrange(now);
         if (resized && moved) hold();
         const surface = ui.surface({
-            key: "agentes-mapa", pin: { left: 0, top: 0 }, w: "full", h: "full", placeholder: ui.hex("#00000000"), focusable: true, captureKeys: true,
+            key: deps.id, pin: { left: 0, top: 0 }, w: "full", h: "full", placeholder: ui.hex("#00000000"), focusable: true, captureKeys: true,
             cursor: drag && drag.moved ? "grabbing" : over ? "pointer" : "grab",
             label: "Mapa de agentes. Flechas: moverse. Más o menos: zoom. F: ver todo.",
             onPointerDown: (e) => {
@@ -194,7 +198,7 @@ module.exports = function board(deps) {
             onPointerUp: (e) => {
                 const done = drag, now = at(e);
                 drag = null;
-                if (done && !done.moved && done.found && now && now.item.node.id === done.found.item.node.id) deps.open(done.found.box.server.key, done.found.item.node.id);
+                if (done && !done.moved && done.found && now && now.item.node.id === done.found.item.node.id) deps.open(done.found.box.server.key, done.found.item.node.id, Boolean(e.mod || e.ctrl));
                 else deps.changed();
             },
             onScroll: (e) => {
@@ -209,25 +213,28 @@ module.exports = function board(deps) {
                 else if (k === "+" || k === "=") zoom(1.2);
                 else if (k === "-") zoom(1 / 1.2);
                 else if (k === "f") fit();
-                else if (k === "escape") deps.close();
+                else if (k === "escape" && deps.close) deps.close();
             },
         });
         const none = !plan.boxes.length && !all.some((s) => s.status === "loading");
+        // En un panel angosto el zoom queda en la rueda y el teclado.
+        const roomy = !deps.side || w >= 300;
         const button = (id, icon, label, onPress) => ui.iconButton({ key: id, icon, label, help: label, variant: "ghost", size: "small", onPress });
         return ui.col({ w: "full", h: "full" }, [
-            ui.row({ key: "head", w: "full", h: HEAD, minH: HEAD, px: 16, gap: 12, align: "center" }, [
-                ui.text("Agentes", { size: 14, weight: "medium", color: "text-strong", noWrap: true }),
+            ui.row({ key: "head", w: "full", h: HEAD, minH: HEAD, px: deps.side ? 10 : 16, gap: deps.side ? 4 : 12, align: "center" }, [
+                deps.side ? null : ui.text("Agentes", { size: 14, weight: "medium", color: "text-strong", noWrap: true }),
                 ui.segmented({
                     key: "filter", showLabels: true, value: filter, items: FILTERS.map(([id, label]) => ({ id, label: `${label} ${counts[id]}` })),
                     onChange: (e) => { filter = e.value; placed = moved = false; deps.changed(); },
                 }),
                 ui.spacer({ grow: 1 }),
-                button("less", "agente-menos", "Alejar", () => zoom(1 / 1.2)),
-                ui.text(Math.round(cam.z * 100) + "%", { size: 12, color: "text-weak", w: 38, textAlign: "center", noWrap: true, tabular: true }),
-                button("more", "agente-mas", "Acercar", () => zoom(1.2)),
+                roomy ? button("less", "agente-menos", "Alejar", () => zoom(1 / 1.2)) : null,
+                deps.side ? null : ui.text(Math.round(cam.z * 100) + "%", { size: 12, color: "text-weak", w: 38, textAlign: "center", noWrap: true, tabular: true }),
+                roomy ? button("more", "agente-mas", "Acercar", () => zoom(1.2)) : null,
                 button("fit", "agente-ajustar", "Ver todo", fit),
-                button("close", "agente-cerrar", "Volver al chat", deps.close),
-            ]),
+                deps.other() ? button("other", deps.side ? "agente-ampliar" : "agente-lateral", deps.side ? "Ver el mapa grande" : "Ver al costado del chat", deps.other()) : null,
+                deps.close ? button("close", "agente-cerrar", "Volver al chat", deps.close) : null,
+            ].filter(Boolean)),
             ui.divider({ key: "line" }),
             ui.box({ key: "map", w: "full", grow: 1, shrink: true, minH: 0, clip: true }, [
                 dots(size.w, size.h, grid, view.dark),

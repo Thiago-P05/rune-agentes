@@ -4,7 +4,7 @@
 const LIMIT = 500, PARENTS = 40, COALESCE = 0.4;
 const DONE = { succeeded: 1, failed: 1, interrupted: 1 };
 const EVENTS = ["session.execution.", "session.created", "session.deleted", "session.renamed", "session.model.selected",
-    "session.agent.selected", "session.archived", "session.unarchived", "session.forked", "permission.", "form."];
+    "session.agent.selected", "session.archived", "session.unarchived", "session.forked", "session.viewed", "permission.", "form."];
 
 module.exports = function source(ctx, changed) {
     const server = ctx.GetService("Server"), servers = ctx.GetService("Servers"), sessions = ctx.GetService("Sessions");
