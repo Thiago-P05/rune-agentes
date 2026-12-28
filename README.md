@@ -1,4 +1,4 @@
-![Mapa de agentes en Rune](docs/agentes-preview.png)
+![Mapa de agentes en Rune](docs/agentes-preview.jpg)
 
 # Agentes para OpenCode (Rune)
 
